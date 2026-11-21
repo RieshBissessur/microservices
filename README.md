@@ -1,4 +1,4 @@
-# Pattern Shop
+# Microservices
 
 Two Rust services, each with its own MySQL database, connected by Kafka.
 
