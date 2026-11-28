@@ -8,9 +8,6 @@ members = [
     "e2e",
 ]
 
-[workspace.package]
-rust-version = "1.88"
-
 [workspace.dependencies]
 warp = "0.3.7"
 serde = { version = "1.0.217", features = ["derive"] }
