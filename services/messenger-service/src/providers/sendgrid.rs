@@ -4,9 +4,15 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use serde::Serialize;
+use std::time::Duration;
 
 use crate::db::{ProviderRow, SendgridFormatRow};
 use crate::provider::{MessageSender, SendError};
+
+/// Limit on establishing a connection to SendGrid.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Limit on one complete SendGrid request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Default sender when the provider config does not set `from_email`.
 const DEFAULT_FROM_EMAIL: &str = "no-reply@pattern-shop.local";
@@ -85,7 +91,10 @@ impl SendgridSender {
         let dynamic_fields = serde_json::from_value(format.dynamic_fields.clone())?;
 
         Ok(Self {
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+                .build()?,
             base_url,
             api_key,
             from_email,

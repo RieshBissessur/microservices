@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use lettre::message::Mailbox;
@@ -13,6 +14,9 @@ use crate::render::render;
 
 /// Default SMTP port when neither an override nor the provider config sets one.
 const DEFAULT_PORT: u16 = 1025;
+
+/// Upper bound on one SMTP exchange, so a stalled relay cannot hold a send forever.
+const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// SMTP provider. The transport is injectable so tests can capture messages.
 pub struct SmtpSender {
@@ -66,7 +70,10 @@ impl SmtpSender {
 
         let from = parse_mailbox("from", from_email)?;
         tracing::info!(host = %host, port, "smtp transport ready");
-        let transport = SmtpTransport::builder_dangerous(host).port(port).build();
+        let transport = SmtpTransport::builder_dangerous(host)
+            .port(port)
+            .timeout(Some(SMTP_TIMEOUT))
+            .build();
         Ok(Self {
             transport: Arc::new(transport),
             from,
@@ -113,6 +120,8 @@ impl MessageSender for SmtpSender {
             .subject(subject)
             .body(body)?;
 
-        self.transport.send_email(&email)
+        // Blocking SMTP I/O runs on the blocking pool so it cannot stall an async worker.
+        let transport = Arc::clone(&self.transport);
+        tokio::task::spawn_blocking(move || transport.send_email(&email)).await?
     }
 }

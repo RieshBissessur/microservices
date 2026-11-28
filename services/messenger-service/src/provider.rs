@@ -40,6 +40,9 @@ pub enum SendError {
     /// The in-memory transport failed.
     #[error("stub transport error: {0}")]
     Stub(#[from] lettre::transport::stub::Error),
+    /// The blocking task that performs delivery did not finish.
+    #[error("delivery task failed: {0}")]
+    Join(#[from] tokio::task::JoinError),
     /// The HTTP request to the provider failed.
     #[error("http request failed: {0}")]
     Http(#[from] reqwest::Error),
