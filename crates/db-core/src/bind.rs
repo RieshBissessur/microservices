@@ -1,13 +1,20 @@
+//! Typed values bound into SQL statements.
+
 use sqlx::mysql::{MySql, MySqlArguments};
 use sqlx::query::{Query, QueryAs, QueryScalar};
 
 /// A value bound into a query, in placeholder order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bind {
+    /// A string value.
     Text(String),
+    /// A signed integer.
     Int(i64),
+    /// An unsigned integer.
     UInt(u64),
+    /// A boolean.
     Bool(bool),
+    /// SQL `NULL`.
     Null,
 }
 
@@ -43,6 +50,7 @@ impl From<bool> for Bind {
 
 /// Anything that accepts binds in order: the sqlx query types we use.
 pub trait BindQuery<'q, DB>: Sized {
+    /// Append one bind value, in placeholder order.
     fn bind_value(self, bind: Bind) -> Self;
 }
 

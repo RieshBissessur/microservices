@@ -14,7 +14,7 @@ env:
 
 jobs:
   check:
-    name: Format, clippy, no-unwrap
+    name: Format, clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +28,6 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: No unwrap/expect/panic in production code
-        run: bash scripts/check-unwrap.sh
 
   unit:
     name: Unit tests

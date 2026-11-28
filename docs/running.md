@@ -193,12 +193,12 @@ docker compose logs -f kafka        # broker issues
 ## 7. Quality gates (run before committing)
 
 ```sh
-make check          # fmt --check + clippy -D warnings + no-unwrap gate
+make check          # fmt --check + clippy -D warnings
 make test           # full test suite
 ```
 
 The pre-commit hook (installed with `make hooks`) does the same on every
-commit: fmt + `clippy --fix`, then clippy/unit-test/no-unwrap gates.
+commit: fmt + `clippy --fix`, then clippy/unit-test gates.
 Bypass a single commit with `git commit --no-verify`.
 
 ---

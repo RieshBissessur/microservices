@@ -2,6 +2,7 @@
 name = "messenger-service"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 license = "MIT"
 
 [lib]
@@ -16,6 +17,8 @@ path = "src/main.rs"
 warp = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
+
 tokio = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
@@ -33,3 +36,6 @@ db-core = { path = "../../crates/db-core" }
 [dev-dependencies]
 wiremock = "0.6"
 async-trait = "0.1"
+
+[lints]
+workspace = true

@@ -343,6 +343,7 @@ version = "0.1.0"
 dependencies = [
  "sqlx",
  "tempfile",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -412,6 +413,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sqlx",
+ "thiserror 2.0.20",
  "tokio",
  "uuid",
 ]
@@ -494,6 +496,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "thiserror 2.0.20",
  "uuid",
 ]
 
@@ -1280,6 +1283,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "thiserror 2.0.20",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -2748,6 +2752,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "subtle",
+ "thiserror 2.0.20",
  "tokio",
  "tracing",
  "tracing-subscriber",

@@ -45,9 +45,9 @@ Migrations are embedded in each service and run on startup. Add new numbered fil
 never edit an applied one.
 
 `make hooks` activates a pre-commit hook: `cargo fmt` + `cargo clippy --fix` then
-gates (clippy `-D warnings`, unit tests, `scripts/check-unwrap.sh` for
-no-`unwrap`/`expect`/`panic` in production code). `make check` runs the gates
-directly.
+gates (clippy `-D warnings`, unit tests). Panics (`unwrap`, `expect`, `panic!`,
+indexing) are denied by the workspace lints in `Cargo.toml`. `make check` runs the
+gates directly.
 
 ## Environment
 

@@ -13,6 +13,10 @@ use crate::bind::{bind_all, Bind};
 use crate::query::Select;
 
 /// One row by primary key (`id`).
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_by_id<O>(
     pool: &MySqlPool,
     table: &str,
@@ -26,6 +30,10 @@ where
 }
 
 /// One row matching a single column (`provider_id`, `username`, ...).
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_by<O>(
     pool: &MySqlPool,
     table: &str,
@@ -41,6 +49,10 @@ where
 }
 
 /// One row for a fully built (parameterised) `Select`.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_one<O>(pool: &MySqlPool, select: Select) -> Result<Option<O>, sqlx::Error>
 where
     O: for<'r> FromRow<'r, MySqlRow> + Send + Unpin,
@@ -51,6 +63,10 @@ where
 }
 
 /// Every row for a built `Select` (add `.limit(..)`/`.order_by(..)` first).
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_all<O>(pool: &MySqlPool, select: Select) -> Result<Vec<O>, sqlx::Error>
 where
     O: for<'r> FromRow<'r, MySqlRow> + Send + Unpin,

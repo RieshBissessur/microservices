@@ -21,16 +21,24 @@ pub async fn with_floor<T>(floor: Duration, work: impl Future<Output = T>) -> T 
     match floor.checked_sub(elapsed) {
         Some(remaining) => tokio::time::sleep(remaining).await,
         None => tracing::warn!(
-            elapsed_ms = elapsed.as_millis() as u64,
-            floor_ms = floor.as_millis() as u64,
+            elapsed_ms = millis_saturating(elapsed),
+            floor_ms = millis_saturating(floor),
             "auth request exceeded response floor; raise AUTH_RESPONSE_FLOOR_MS"
         ),
     }
     output
 }
 
+fn millis_saturating(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// Run CPU-bound hashing off the async runtime, behind a concurrency cap.
 /// If no slot frees within `wait`, the call fails with [`Busy`].
+///
+/// # Errors
+///
+/// Returns an error if the operation fails. See the error type for details.
 pub async fn hash_blocking<T, F>(
     slots: &Arc<Semaphore>,
     wait: Duration,
@@ -52,61 +60,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn floor_holds_fast_work_until_it_has_elapsed() {
-        let start = Instant::now();
-        let output = with_floor(Duration::from_millis(80), async { 7 }).await;
-        assert_eq!(output, 7);
-        assert!(start.elapsed() >= Duration::from_millis(80));
-    }
-
-    #[tokio::test]
-    async fn floor_does_not_cut_slow_work_short() {
-        let start = Instant::now();
-        let output = with_floor(Duration::from_millis(10), async {
-            tokio::time::sleep(Duration::from_millis(60)).await;
-            "slow"
-        })
-        .await;
-        assert_eq!(output, "slow");
-        assert!(start.elapsed() >= Duration::from_millis(60));
-    }
-
-    #[tokio::test]
-    async fn zero_floor_adds_no_delay() {
-        let start = Instant::now();
-        with_floor(Duration::ZERO, async {}).await;
-        assert!(start.elapsed() < Duration::from_millis(50));
-    }
-
-    #[tokio::test]
-    async fn hash_blocking_returns_the_work_output() {
-        let slots = Arc::new(Semaphore::new(1));
-        let output = hash_blocking(&slots, Duration::from_secs(1), || 5)
-            .await
-            .expect("slot is free");
-        assert_eq!(output, 5);
-    }
-
-    #[tokio::test]
-    async fn hash_blocking_releases_its_slot() {
-        let slots = Arc::new(Semaphore::new(1));
-        for _ in 0..3 {
-            hash_blocking(&slots, Duration::from_secs(1), || ())
-                .await
-                .expect("each call must release the single slot");
-        }
-    }
-
-    #[tokio::test]
-    async fn hash_blocking_refuses_when_no_slot_frees_in_time() {
-        let slots = Arc::new(Semaphore::new(0));
-        let refused = hash_blocking(&slots, Duration::from_millis(20), || 1)
-            .await
-            .expect_err("no permits, so the call must be refused");
-        assert!(refused.find::<Busy>().is_some());
-    }
-}
+mod tests;

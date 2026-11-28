@@ -22,9 +22,13 @@ const VERSION_MESSAGE: &str = "Please update application version";
 /// Shared state handed to every handler.
 #[derive(Clone)]
 pub struct AppState {
+    /// Database pool for every query.
     pub pool: MySqlPool,
+    /// Lifetime of a password-reset OTP, in minutes.
     pub otp_ttl_minutes: i64,
+    /// Lifetime of a login session, in minutes.
     pub session_ttl_minutes: i64,
+    /// Minimum client version accepted at login.
     pub app_version: f32,
     /// Absent in tests; the outbox publisher needs it at runtime.
     pub producer: Option<Producer>,
@@ -122,9 +126,9 @@ async fn handle_login(login: LoginRequest, state: AppState) -> Result<impl Reply
     })
     .await?;
 
-    let user = match user {
-        Some(user) if verified => user,
-        _ => return Err(bad(GENERIC_FAILURE)),
+    let user = match (user, verified) {
+        (Some(user), true) => user,
+        (None, _) | (Some(_), false) => return Err(bad(GENERIC_FAILURE)),
     };
 
     let session_key = session_key::generate_session_key();
@@ -290,9 +294,9 @@ async fn check_otp(req: OTPSubmit, state: AppState) -> Result<impl Reply, Reject
     };
     let code_matches = otp.is_some_and(|row| secrets_equal(&row.code, &req.otp));
 
-    let user = match user {
-        Some(user) if code_matches => user,
-        _ => return Err(bad(GENERIC_FAILURE)),
+    let user = match (user, code_matches) {
+        (Some(user), true) => user,
+        (None, _) | (Some(_), false) => return Err(bad(GENERIC_FAILURE)),
     };
 
     repo::update_password(&state.pool, user.id, &password_hash)

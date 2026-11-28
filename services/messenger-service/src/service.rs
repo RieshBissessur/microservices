@@ -7,27 +7,31 @@ use crate::db as repo;
 use crate::db::ProviderRow;
 
 use crate::models::SendResponse;
+use crate::provider::SendError;
 use crate::provider::{EmailTransport, MessageSender};
 use crate::providers::sendgrid::SendgridSender;
 use crate::providers::smtp::SmtpSender;
-use crate::render::RenderError;
-use crate::SendError;
 
 /// Dependencies for building senders; tests inject stubs.
 #[derive(Clone)]
 pub struct Registry {
+    /// Base URL for the SendGrid API.
     pub sendgrid_base_url: String,
+    /// Fallback sender address for SMTP.
     pub smtp_from: String,
     /// Host-run overrides for the SMTP relay (env `SMTP_HOST`/`SMTP_PORT`).
     /// When absent, the provider `config` JSON decides (compose seeds `mailpit`).
     pub smtp_host_override: Option<String>,
+    /// Port override for the SMTP relay.
     pub smtp_port_override: Option<u16>,
+    /// Transport that replaces the live SMTP relay (tests).
     pub smtp_transport_override: Option<Arc<dyn EmailTransport>>,
     /// When set, every provider resolves to this sender (tests / mocks).
     pub sender_override: Option<Arc<dyn MessageSender>>,
 }
 
 impl Registry {
+    /// Registry that builds real providers from the given settings.
     pub fn live(
         sendgrid_base_url: impl Into<String>,
         smtp_from: impl Into<String>,
@@ -45,50 +49,44 @@ impl Registry {
     }
 }
 
+/// Shared state for the HTTP handlers and the consumer.
 #[derive(Clone)]
 pub struct AppState {
+    /// Database pool for routing, idempotency and the message log.
     pub pool: MySqlPool,
+    /// Builds the sender for each routed provider.
     pub registry: Registry,
 }
 
-#[derive(Debug)]
+/// Errors from routing and processing one message.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ServiceError {
-    Db(sqlx::Error),
+    /// A database query failed.
+    #[error("database error: {0}")]
+    Db(#[from] sqlx::Error),
+    /// No provider is routed for the event type.
+    #[error("no provider routed for {0}")]
     NoRoute(String),
-    Provider(String),
-}
-
-impl std::fmt::Display for ServiceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ServiceError::Db(e) => write!(f, "database error: {e}"),
-            ServiceError::NoRoute(event_type) => write!(f, "no provider routed for {event_type}"),
-            ServiceError::Provider(e) => write!(f, "provider error: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for ServiceError {}
-
-impl From<sqlx::Error> for ServiceError {
-    fn from(e: sqlx::Error) -> Self {
-        ServiceError::Db(e)
-    }
-}
-
-impl From<SendError> for ServiceError {
-    fn from(e: SendError) -> Self {
-        ServiceError::Provider(e.0)
-    }
-}
-
-impl From<RenderError> for ServiceError {
-    fn from(e: RenderError) -> Self {
-        ServiceError::Provider(e.to_string())
-    }
+    /// The routed provider has no format row.
+    #[error("{provider} format missing")]
+    FormatMissing {
+        /// Provider that has no format row.
+        provider: &'static str,
+    },
+    /// The routed provider name is not one this build knows.
+    #[error("unknown provider '{0}'")]
+    UnknownProvider(String),
+    /// Delivery through the provider failed.
+    #[error("provider error: {0}")]
+    Send(#[from] SendError),
 }
 
 /// Route → send → record. Shared by `POST /send` and the consumer.
+///
+/// # Errors
+///
+/// Returns an error if the operation fails. See the error type for details.
 pub async fn process_message(
     state: &AppState,
     event_id: &str,
@@ -172,7 +170,9 @@ async fn build_sender(
         "sendgrid" => {
             let format = repo::find_sendgrid_format(&state.pool, provider.id)
                 .await?
-                .ok_or_else(|| ServiceError::Provider("sendgrid format missing".to_string()))?;
+                .ok_or_else(|| ServiceError::FormatMissing {
+                    provider: "sendgrid",
+                })?;
             let sender = SendgridSender::from_provider(
                 provider,
                 &format,
@@ -183,7 +183,7 @@ async fn build_sender(
         "smtp" => {
             let format = repo::find_smtp_format(&state.pool, provider.id)
                 .await?
-                .ok_or_else(|| ServiceError::Provider("smtp format missing".to_string()))?;
+                .ok_or_else(|| ServiceError::FormatMissing { provider: "smtp" })?;
             if let Some(transport) = &state.registry.smtp_transport_override {
                 let from = provider
                     .config
@@ -203,8 +203,6 @@ async fn build_sender(
                 Ok(Arc::new(sender))
             }
         }
-        other => Err(ServiceError::Provider(format!(
-            "unknown provider '{other}'"
-        ))),
+        other => Err(ServiceError::UnknownProvider(other.to_string())),
     }
 }

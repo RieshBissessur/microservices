@@ -38,7 +38,7 @@ help:
 	@echo "  logs          Follow stack logs"
 	@echo ""
 	@echo "Quality / test:"
-	@echo "  check             fmt --check + clippy -D warnings + no-unwrap gate"
+	@echo "  check             fmt --check + clippy -D warnings (panic lints denied)"
 	@echo "  test-unit         unit tests (no services)"
 	@echo "  test-integration  start MySQL, run workspace integration tests"
 	@echo "  test-e2e          start the stack, run the e2e crate"
@@ -59,7 +59,6 @@ hooks:
 check:
 	$(CARGO) fmt --all --check
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	bash scripts/check-unwrap.sh
 
 # --- full stack (Docker) ---------------------------------------------------
 

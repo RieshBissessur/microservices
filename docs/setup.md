@@ -130,7 +130,6 @@ live in [`running.md`](running.md).
 |---|---|
 | `scripts/init-env.sh` | generate `.env` with random DB credentials (`make env`) |
 | `scripts/dev.sh` | run both services from cargo with prefixed logs |
-| `scripts/check-unwrap.sh` | gate: no `unwrap`/`expect`/`panic!` in non-test code |
 | `.githooks/pre-commit` | fmt + `clippy --fix` + clippy/unit/unwrap gates (via `make hooks`) |
 
 ## Troubleshooting

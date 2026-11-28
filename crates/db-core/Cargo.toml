@@ -2,6 +2,7 @@
 name = "db-core"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 license = "MIT"
 
 # Schema-agnostic database plumbing shared by the services: connection pool,
@@ -13,8 +14,13 @@ license = "MIT"
 
 [dependencies]
 sqlx = { version = "0.8", default-features = false, features = ["mysql", "runtime-tokio", "migrate"] }
+thiserror = { workspace = true }
+
 
 [dev-dependencies]
 sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }
 tokio = { workspace = true }
 tempfile = "3"
+
+[lints]
+workspace = true

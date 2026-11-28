@@ -2,35 +2,38 @@
 //! `cargo test -p e2e -- --ignored --test-threads=1` (they share mailpit and
 //! routing, so keep them single-threaded).
 
+// Each test returns Result for `?` on setup calls; its assertions are the verdict.
+#![allow(clippy::panic_in_result_fn)]
 use e2e::{
     clear_mailpit, count_messages_to, extract_otp, messenger_database_url, messenger_url,
-    unique_suffix, user_service_url, wait_for_message_text,
+    unique_suffix, user_service_url, wait_for_message_text, E2eError, E2eResult,
 };
 use serde_json::{json, Value};
 use sqlx::MySqlPool;
+use std::time::Duration;
 
 const APP_VERSION: f32 = 0.1;
 
-async fn post(client: &reqwest::Client, url: &str, body: Value) -> (u16, Value) {
-    let response = client
-        .post(url)
-        .json(&body)
-        .send()
-        .await
-        .unwrap_or_else(|e| panic!("request to {url} failed: {e}"));
+async fn post(client: &reqwest::Client, url: &str, body: Value) -> E2eResult<(u16, Value)> {
+    let response = client.post(url).json(&body).send().await?;
     let status = response.status().as_u16();
     let value = response.json::<Value>().await.unwrap_or(Value::Null);
-    (status, value)
+    Ok((status, value))
 }
 
-async fn register(client: &reqwest::Client, username: &str, email: &str, password: &str) -> u16 {
-    post(
+async fn register(
+    client: &reqwest::Client,
+    username: &str,
+    email: &str,
+    password: &str,
+) -> E2eResult<u16> {
+    Ok(post(
         client,
         &format!("{}/register", user_service_url()),
         json!({ "username": username, "email": email, "password": password }),
     )
-    .await
-    .0
+    .await?
+    .0)
 }
 
 async fn login(
@@ -38,7 +41,7 @@ async fn login(
     username: &str,
     password: &str,
     version: f32,
-) -> (u16, Value) {
+) -> E2eResult<(u16, Value)> {
     post(
         client,
         &format!("{}/login", user_service_url()),
@@ -47,45 +50,49 @@ async fn login(
     .await
 }
 
-async fn pool() -> MySqlPool {
-    MySqlPool::connect(&messenger_database_url())
-        .await
-        .expect("failed to connect to messenger DB")
+async fn pool() -> E2eResult<MySqlPool> {
+    Ok(MySqlPool::connect(&messenger_database_url()?).await?)
+}
+
+/// Read a string field from a JSON response.
+fn string_field<'a>(body: &'a Value, field: &'static str) -> E2eResult<&'a str> {
+    body[field].as_str().ok_or(E2eError::MissingField(field))
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn health_checks_both_services() {
+async fn health_endpoints_respond_on_both_services() -> E2eResult {
     let client = reqwest::Client::new();
     for url in [
         format!("{}/health", user_service_url()),
         format!("{}/health", messenger_url()),
     ] {
-        let response = client.get(&url).send().await.unwrap();
+        let response = client.get(&url).send().await?;
         assert_eq!(response.status().as_u16(), 200, "{url}");
     }
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn register_login_userdata_update() {
+async fn register_login_and_update_profile() -> E2eResult {
     let client = reqwest::Client::new();
     let s = unique_suffix();
     let username = format!("e2e{s}");
     let email = format!("e2e{s}@example.com");
 
-    assert_eq!(register(&client, &username, &email, "pw123456").await, 200);
+    assert_eq!(register(&client, &username, &email, "pw123456").await?, 200);
 
-    let (status, body) = login(&client, &username, "pw123456", APP_VERSION).await;
+    let (status, body) = login(&client, &username, "pw123456", APP_VERSION).await?;
     assert_eq!(status, 200);
-    let session_key = body["session_key"].as_str().unwrap().to_string();
+    let session_key = string_field(&body, "session_key")?.to_string();
 
     let (status, body) = post(
         &client,
         &format!("{}/user_data", user_service_url()),
         json!({ "username": username, "session_key": session_key }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 200);
     assert_eq!(body["email"], email);
 
@@ -101,7 +108,7 @@ async fn register_login_userdata_update() {
             "session_key": session_key
         }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 200);
     assert_eq!(body["username"], new_username);
 
@@ -110,80 +117,81 @@ async fn register_login_userdata_update() {
         &format!("{}/user_data", user_service_url()),
         json!({ "username": new_username, "session_key": session_key }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 200);
     assert_eq!(body["avatar"], "https://example.com/a.png");
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn last_logged_in_advances_on_second_login() {
+async fn second_login_advances_last_logged_in() -> E2eResult {
     let client = reqwest::Client::new();
-    let db = pool().await;
+    let db = pool().await?;
     let s = unique_suffix();
     let username = format!("e2e{s}");
     let email = format!("e2e{s}@example.com");
 
-    assert_eq!(register(&client, &username, &email, "pw").await, 200);
-    login(&client, &username, "pw", APP_VERSION).await;
+    assert_eq!(register(&client, &username, &email, "pw").await?, 200);
+    login(&client, &username, "pw", APP_VERSION).await?;
 
     let first: Option<chrono::NaiveDateTime> =
         sqlx::query_scalar("SELECT last_logged_in FROM user_service.users WHERE username = ?")
             .bind(&username)
             .fetch_one(&db)
-            .await
-            .unwrap();
+            .await?;
     assert!(first.is_some());
 
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-    login(&client, &username, "pw", APP_VERSION).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    login(&client, &username, "pw", APP_VERSION).await?;
 
     let second: Option<chrono::NaiveDateTime> =
         sqlx::query_scalar("SELECT last_logged_in FROM user_service.users WHERE username = ?")
             .bind(&username)
             .fetch_one(&db)
-            .await
-            .unwrap();
+            .await?;
     assert!(second > first, "last_logged_in should advance");
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn wrong_password_and_version_gate() {
+async fn login_rejects_wrong_password_and_old_version() -> E2eResult {
     let client = reqwest::Client::new();
     let s = unique_suffix();
     let username = format!("e2e{s}");
     let email = format!("e2e{s}@example.com");
-    assert_eq!(register(&client, &username, &email, "right").await, 200);
+    assert_eq!(register(&client, &username, &email, "right").await?, 200);
 
-    let (status, _) = login(&client, &username, "wrong", APP_VERSION).await;
+    let (status, _) = login(&client, &username, "wrong", APP_VERSION).await?;
     assert_eq!(status, 400);
 
-    let (status, _) = login(&client, &username, "right", 0.0).await;
+    let (status, _) = login(&client, &username, "right", 0.0).await?;
     assert_eq!(status, 400);
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn password_reset_via_real_email_is_single_use() {
+async fn reset_otp_from_email_is_single_use() -> E2eResult {
     let client = reqwest::Client::new();
-    clear_mailpit(&client).await;
+    clear_mailpit(&client).await?;
     let s = unique_suffix();
     let username = format!("e2e{s}");
     let email = format!("e2e{s}@example.com");
-    assert_eq!(register(&client, &username, &email, "oldpass").await, 200);
+    assert_eq!(register(&client, &username, &email, "oldpass").await?, 200);
 
     let (status, _) = post(
         &client,
         &format!("{}/reset_request", user_service_url()),
         json!({ "email": email }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 200);
 
     // OTP arrives by real email (messenger → SMTP → mailpit).
-    let text = wait_for_message_text(&client, &email, 30).await;
-    let otp = extract_otp(&text).expect("no OTP in email");
+    let text = wait_for_message_text(&client, &email, 30).await?;
+    let otp = extract_otp(&text).ok_or(E2eError::NoOtp)?;
     assert_eq!(otp.len(), 4);
 
     let (status, body) = post(
@@ -191,17 +199,17 @@ async fn password_reset_via_real_email_is_single_use() {
         &format!("{}/check_otp", user_service_url()),
         json!({ "otp": otp, "email": email, "password": "newpass" }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 200);
-    assert!(body.as_str().unwrap().contains("OTP match and valid"));
+    assert!(string_field_value(&body)?.contains("OTP match and valid"));
 
     // New password works, old one does not.
     assert_eq!(
-        login(&client, &username, "newpass", APP_VERSION).await.0,
+        login(&client, &username, "newpass", APP_VERSION).await?.0,
         200
     );
     assert_eq!(
-        login(&client, &username, "oldpass", APP_VERSION).await.0,
+        login(&client, &username, "oldpass", APP_VERSION).await?.0,
         400
     );
 
@@ -211,16 +219,22 @@ async fn password_reset_via_real_email_is_single_use() {
         &format!("{}/check_otp", user_service_url()),
         json!({ "otp": otp, "email": email, "password": "again" }),
     )
-    .await;
+    .await?;
     assert_eq!(status, 400);
+    Ok(())
+}
+
+/// The response body of a JSON string endpoint.
+fn string_field_value(body: &Value) -> E2eResult<&str> {
+    body.as_str().ok_or(E2eError::MissingField("response text"))
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn duplicate_event_id_sends_exactly_one_email() {
+async fn duplicate_event_id_sends_exactly_one_email() -> E2eResult {
     let client = reqwest::Client::new();
-    let db = pool().await;
-    clear_mailpit(&client).await;
+    let db = pool().await?;
+    clear_mailpit(&client).await?;
 
     let s = unique_suffix();
     let recipient = format!("dup{s}@example.com");
@@ -233,28 +247,28 @@ async fn duplicate_event_id_sends_exactly_one_email() {
     });
 
     let (first_status, first) =
-        post(&client, &format!("{}/send", messenger_url()), body.clone()).await;
+        post(&client, &format!("{}/send", messenger_url()), body.clone()).await?;
     assert_eq!(first_status, 200);
     assert_eq!(first["status"], "sent");
 
-    let (_, second) = post(&client, &format!("{}/send", messenger_url()), body).await;
+    let (_, second) = post(&client, &format!("{}/send", messenger_url()), body).await?;
     assert_eq!(second["status"], "duplicate");
 
     // Exactly one email and exactly one messages row.
-    assert_eq!(count_messages_to(&client, &recipient).await, 1);
+    assert_eq!(count_messages_to(&client, &recipient).await?, 1);
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE event_id = ?")
         .bind(&event_id)
         .fetch_one(&db)
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(count, 1);
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires docker compose stack"]
-async fn routing_switch_changes_provider() {
+async fn routing_change_selects_new_provider() -> E2eResult {
     let client = reqwest::Client::new();
-    let db = pool().await;
+    let db = pool().await?;
     const EVENT: &str = "user.password_reset_requested";
 
     let send_via = |label: &str| {
@@ -271,7 +285,7 @@ async fn routing_switch_changes_provider() {
 
     // Default routing → smtp.
     let (smtp_event, smtp_body) = send_via("smtp");
-    post(&client, &format!("{}/send", messenger_url()), smtp_body).await;
+    post(&client, &format!("{}/send", messenger_url()), smtp_body).await?;
 
     // Flip → sendgrid.
     sqlx::query(
@@ -279,10 +293,9 @@ async fn routing_switch_changes_provider() {
     )
     .bind(EVENT)
     .execute(&db)
-    .await
-    .unwrap();
+    .await?;
     let (sendgrid_event, sendgrid_body) = send_via("sg");
-    post(&client, &format!("{}/send", messenger_url()), sendgrid_body).await;
+    post(&client, &format!("{}/send", messenger_url()), sendgrid_body).await?;
 
     // Flip back → smtp.
     sqlx::query(
@@ -290,8 +303,7 @@ async fn routing_switch_changes_provider() {
     )
     .bind(EVENT)
     .execute(&db)
-    .await
-    .unwrap();
+    .await?;
 
     let provider_for = |event_id: String| {
         let db = db.clone();
@@ -301,12 +313,12 @@ async fn routing_switch_changes_provider() {
             )
             .bind(event_id)
             .fetch_one(&db)
-            .await
-            .unwrap();
-            name
+            .await?;
+            Ok::<String, E2eError>(name)
         }
     };
 
-    assert_eq!(provider_for(smtp_event).await, "smtp");
-    assert_eq!(provider_for(sendgrid_event).await, "sendgrid");
+    assert_eq!(provider_for(smtp_event).await?, "smtp");
+    assert_eq!(provider_for(sendgrid_event).await?, "sendgrid");
+    Ok(())
 }

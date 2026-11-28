@@ -7,6 +7,10 @@ use super::models::{ProviderRow, SendgridFormatRow, SmtpFormatRow};
 // --- routing / providers ---------------------------------------------------
 
 /// Provider routed for an event type (even if disabled). Join stays plain SQL.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_provider_for_event(
     pool: &MySqlPool,
     event_type: &str,
@@ -23,6 +27,11 @@ pub async fn find_provider_for_event(
 
 // --- formats ---------------------------------------------------------------
 
+/// Load the SendGrid format row for a provider.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the query fails.
 pub async fn find_sendgrid_format(
     pool: &MySqlPool,
     provider_id: u64,
@@ -37,6 +46,11 @@ pub async fn find_sendgrid_format(
     .await
 }
 
+/// Load the SMTP format row for a provider.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the query fails.
 pub async fn find_smtp_format(
     pool: &MySqlPool,
     provider_id: u64,
@@ -53,6 +67,11 @@ pub async fn find_smtp_format(
 
 // --- messages (delivery log + idempotency) ---------------------------------
 
+/// Whether a delivery attempt for `event_id` has already been recorded.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the query fails.
 pub async fn message_exists(pool: &MySqlPool, event_id: &str) -> Result<bool, sqlx::Error> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE event_id = ?")
         .bind(event_id)
@@ -62,6 +81,10 @@ pub async fn message_exists(pool: &MySqlPool, event_id: &str) -> Result<bool, sq
 }
 
 /// Record delivery; `event_id` is unique (idempotent).
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn insert_message(
     pool: &MySqlPool,
     event_id: &str,

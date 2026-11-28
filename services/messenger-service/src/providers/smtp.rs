@@ -1,3 +1,5 @@
+//! SMTP provider.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -6,20 +8,33 @@ use lettre::message::Mailbox;
 use lettre::{Message, SmtpTransport};
 
 use crate::db::{ProviderRow, SmtpFormatRow};
-
 use crate::provider::{EmailTransport, MessageSender, SendError};
 use crate::render::render;
 
-/// SMTP provider; transport is injectable for tests.
+/// Default SMTP port when neither an override nor the provider config sets one.
+const DEFAULT_PORT: u16 = 1025;
+
+/// SMTP provider. The transport is injectable so tests can capture messages.
 pub struct SmtpSender {
+    /// Transport the message is handed to.
     pub transport: Arc<dyn EmailTransport>,
+    /// Sender mailbox used for every message.
     pub from: Mailbox,
+    /// Subject template, with `{{name}}` placeholders.
     pub subject_template: String,
+    /// Body template, with `{{name}}` placeholders.
     pub body_template: String,
 }
 
 impl SmtpSender {
-    /// Live plaintext transport. Host precedence: override → config → default.
+    /// Build a sender backed by a live, plaintext SMTP transport.
+    ///
+    /// Host and port precedence: override, then provider config, then the default.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SendError::InvalidConfig`] for a non-numeric or out-of-range
+    /// port, and [`SendError::InvalidAddress`] if the sender address is invalid.
     pub fn from_provider(
         provider: &ProviderRow,
         format: &SmtpFormatRow,
@@ -31,17 +46,25 @@ impl SmtpSender {
         let host = host_override
             .or_else(|| cfg.get("host").and_then(|v| v.as_str()).map(String::from))
             .unwrap_or_else(|| "localhost".to_string());
-        let port = port_override
-            .or_else(|| cfg.get("port").and_then(|v| v.as_u64()).map(|p| p as u16))
-            .unwrap_or(1025);
+        let port = match port_override {
+            Some(port) => port,
+            None => match cfg.get("port") {
+                None => DEFAULT_PORT,
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|p| u16::try_from(p).ok())
+                    .ok_or_else(|| SendError::InvalidConfig {
+                        key: "port",
+                        value: value.to_string(),
+                    })?,
+            },
+        };
         let from_email = cfg
             .get("from_email")
             .and_then(|v| v.as_str())
             .unwrap_or(default_from);
 
-        let from: Mailbox = from_email
-            .parse()
-            .map_err(|e| SendError(format!("invalid from address: {e}")))?;
+        let from = parse_mailbox("from", from_email)?;
         tracing::info!(host = %host, port, "smtp transport ready");
         let transport = SmtpTransport::builder_dangerous(host).port(port).build();
         Ok(Self {
@@ -52,40 +75,43 @@ impl SmtpSender {
         })
     }
 
-    /// Build with an injected transport (tests).
+    /// Build a sender with an injected transport, for tests.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SendError::InvalidAddress`] if `from_email` is not a valid mailbox.
     pub fn with_transport(
         transport: Arc<dyn EmailTransport>,
         from_email: &str,
         format: &SmtpFormatRow,
     ) -> Result<Self, SendError> {
-        let from: Mailbox = from_email
-            .parse()
-            .map_err(|e| SendError(format!("invalid from address: {e}")))?;
         Ok(Self {
             transport,
-            from,
+            from: parse_mailbox("from", from_email)?,
             subject_template: format.subject_template.clone(),
             body_template: format.body_template.clone(),
         })
     }
 }
 
+fn parse_mailbox(field: &'static str, address: &str) -> Result<Mailbox, SendError> {
+    address
+        .parse()
+        .map_err(|source| SendError::InvalidAddress { field, source })
+}
+
 #[async_trait]
 impl MessageSender for SmtpSender {
     async fn send(&self, to: &str, variables: &HashMap<String, String>) -> Result<(), SendError> {
-        let subject =
-            render(&self.subject_template, variables).map_err(|e| SendError(e.to_string()))?;
-        let body = render(&self.body_template, variables).map_err(|e| SendError(e.to_string()))?;
-        let to_mailbox: Mailbox = to
-            .parse()
-            .map_err(|e| SendError(format!("invalid to address: {e}")))?;
+        let subject = render(&self.subject_template, variables)?;
+        let body = render(&self.body_template, variables)?;
+        let to_mailbox = parse_mailbox("to", to)?;
 
         let email = Message::builder()
             .from(self.from.clone())
             .to(to_mailbox)
             .subject(subject)
-            .body(body)
-            .map_err(|e| SendError(format!("failed to build email: {e}")))?;
+            .body(body)?;
 
         self.transport.send_email(&email)
     }

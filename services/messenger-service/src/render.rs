@@ -1,44 +1,40 @@
+//! Placeholder rendering for provider message templates.
+
 use std::collections::HashMap;
 
-/// Template rendering error.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Errors from rendering a template.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum RenderError {
+    /// The template uses a placeholder that has no value.
+    #[error("missing template variable: {0}")]
     MissingVariable(String),
 }
 
-impl std::fmt::Display for RenderError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RenderError::MissingVariable(name) => write!(f, "missing template variable: {name}"),
-        }
-    }
-}
-
-impl std::error::Error for RenderError {}
-
 /// Replace `{{name}}` placeholders; an unknown name is an error, never blanked.
+/// Render a template by substituting `{{name}}` placeholders.
+///
+/// # Errors
+///
+/// Returns [`RenderError::MissingVariable`] if a placeholder has no value.
 pub fn render(template: &str, vars: &HashMap<String, String>) -> Result<String, RenderError> {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
 
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                let key = after[..end].trim();
-                match vars.get(key) {
-                    Some(value) => out.push_str(value),
-                    None => return Err(RenderError::MissingVariable(key.to_string())),
-                }
-                rest = &after[end + 2..];
-            }
-            None => {
-                // No closing braces; treat the remainder literally.
-                out.push_str(&rest[start..]);
-                return Ok(out);
-            }
+    while let Some((before, after)) = rest.split_once("{{") {
+        out.push_str(before);
+        let Some((key, tail)) = after.split_once("}}") else {
+            // No closing braces; treat the remainder literally.
+            out.push_str("{{");
+            out.push_str(after);
+            return Ok(out);
+        };
+        let key = key.trim();
+        match vars.get(key) {
+            Some(value) => out.push_str(value),
+            None => return Err(RenderError::MissingVariable(key.to_string())),
         }
+        rest = tail;
     }
 
     out.push_str(rest);
@@ -46,35 +42,4 @@ pub fn render(template: &str, vars: &HashMap<String, String>) -> Result<String, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn vars() -> HashMap<String, String> {
-        let mut m = HashMap::new();
-        m.insert("username".to_string(), "alice".to_string());
-        m.insert("otp".to_string(), "1234".to_string());
-        m
-    }
-
-    #[test]
-    fn substitutes_placeholders() {
-        let out = render("Hi {{username}}, code {{ otp }}.", &vars()).unwrap();
-        assert_eq!(out, "Hi alice, code 1234.");
-    }
-
-    #[test]
-    fn leaves_plain_text_alone() {
-        assert_eq!(
-            render("no placeholders", &vars()).unwrap(),
-            "no placeholders"
-        );
-    }
-
-    #[test]
-    fn missing_variable_errors() {
-        assert_eq!(
-            render("Hi {{nope}}", &vars()),
-            Err(RenderError::MissingVariable("nope".to_string()))
-        );
-    }
-}
+mod tests;

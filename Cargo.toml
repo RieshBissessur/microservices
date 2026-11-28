@@ -9,6 +9,7 @@ members = [
 ]
 
 [workspace.package]
+rust-version = "1.88"
 
 [workspace.dependencies]
 warp = "0.3.7"
@@ -20,3 +21,29 @@ rand = "0.8"
 uuid = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+# Panics: recoverable failures must be returned as errors.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+# Indexing and slicing can panic on bad input; use get() instead.
+indexing_slicing = "deny"
+string_slice = "deny"
+# Debug leftovers.
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+# Public API must document its failure modes.
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"

@@ -1,3 +1,6 @@
+// Integration tests panic on setup or assertion failure by design.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Messenger integration tests: `warp::test` + real MySQL, wiremock SendGrid,
 //! stub SMTP transport.
 //!
@@ -88,7 +91,7 @@ async fn message_row(pool: &MySqlPool, event_id: &str) -> Option<(String, Option
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn sendgrid_request_body_contains_template_and_dynamic_data(pool: MySqlPool) {
+async fn sendgrid_request_body_includes_template_data(pool: MySqlPool) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v3/mail/send"))
@@ -130,7 +133,7 @@ async fn sendgrid_request_body_contains_template_and_dynamic_data(pool: MySqlPoo
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn sendgrid_500_marks_message_failed(pool: MySqlPool) {
+async fn sendgrid_server_error_marks_message_failed(pool: MySqlPool) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v3/mail/send"))
@@ -161,7 +164,7 @@ async fn sendgrid_500_marks_message_failed(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn smtp_renders_subject_and_body(pool: MySqlPool) {
+async fn smtp_send_renders_subject_and_body(pool: MySqlPool) {
     // Route login to smtp for this (isolated) test DB.
     sqlx::query(
         "UPDATE event_routing SET provider_id = (SELECT id FROM providers WHERE name='smtp') WHERE event_type='user.login'",
@@ -198,7 +201,7 @@ async fn smtp_renders_subject_and_body(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn disabled_provider_short_circuits(pool: MySqlPool) {
+async fn disabled_provider_records_failure_without_sending(pool: MySqlPool) {
     sqlx::query("UPDATE providers SET enabled = FALSE WHERE name = 'sendgrid'")
         .execute(&pool)
         .await
@@ -226,7 +229,7 @@ async fn disabled_provider_short_circuits(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn duplicate_event_id_is_sent_once(pool: MySqlPool) {
+async fn duplicate_event_id_sends_once(pool: MySqlPool) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v3/mail/send"))
@@ -264,7 +267,7 @@ async fn duplicate_event_id_is_sent_once(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn unknown_event_type_is_rejected(pool: MySqlPool) {
+async fn unknown_event_type_without_route_is_rejected(pool: MySqlPool) {
     let api = build_router(state(pool.clone(), None));
     let (status, body) = post!(
         &api,
@@ -283,14 +286,14 @@ async fn unknown_event_type_is_rejected(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn health_is_ok(pool: MySqlPool) {
+async fn health_endpoint_returns_ok(pool: MySqlPool) {
     let api = build_router(state(pool, None));
     let res = warp::test::request().path("/health").reply(&api).await;
     assert_eq!(res.status().as_u16(), 200);
 }
 
 #[sqlx::test(migrator = "messenger_service::db::MIGRATOR")]
-async fn consumer_handler_uses_mock_sender_and_is_idempotent(pool: MySqlPool) {
+async fn consumer_handler_is_idempotent(pool: MySqlPool) {
     let mock = Arc::new(RecordingSender::default());
     let mut st = state(pool.clone(), None);
     st.registry.sender_override = Some(mock.clone());

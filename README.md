@@ -71,5 +71,5 @@ make test-unit          # pure logic
 make test-integration   # service tests against MySQL
 make test-e2e           # full stack + cross-service tests
 make test               # all three
-make check              # fmt + clippy + no-unwrap gates
+make check              # fmt + clippy (panic lints are denied)
 ```

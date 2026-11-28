@@ -17,6 +17,11 @@ const USER_COLUMNS: &[&str] = &[
 
 // --- users -----------------------------------------------------------------
 
+/// Look up an account by its normalized username.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the query fails.
 pub async fn find_user_by_username(
     pool: &MySqlPool,
     username: &str,
@@ -24,6 +29,11 @@ pub async fn find_user_by_username(
     find_by(pool, "users", USER_COLUMNS, "username", username).await
 }
 
+/// Look up an account by its normalized email address.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the query fails.
 pub async fn find_user_by_email(
     pool: &MySqlPool,
     email: &str,
@@ -32,6 +42,10 @@ pub async fn find_user_by_email(
 }
 
 /// Single lookup used by login: matches either username or email.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_user_by_login(
     pool: &MySqlPool,
     login: &str,
@@ -44,6 +58,10 @@ pub async fn find_user_by_login(
 }
 
 /// Insert a new user and return its generated id.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn insert_user(
     pool: &MySqlPool,
     guid: &str,
@@ -63,6 +81,10 @@ pub async fn insert_user(
 }
 
 /// Persist a profile update. Returns true when a row was affected.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn update_profile(
     pool: &MySqlPool,
     user_id: u64,
@@ -80,6 +102,11 @@ pub async fn update_profile(
     Ok(result.rows_affected() > 0)
 }
 
+/// Replace an account's password hash.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the update fails.
 pub async fn update_password(
     pool: &MySqlPool,
     user_id: u64,
@@ -97,6 +124,10 @@ pub async fn update_password(
 // MySQL-specific SQL (DATE_ADD, expiry comparisons) stays hand-written.
 
 /// Session upsert + `last_logged_in` + `user.login` outbox row, in one transaction.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn record_login(
     pool: &MySqlPool,
     user_id: u64,
@@ -126,6 +157,10 @@ pub async fn record_login(
 }
 
 /// Find the user's session only if it has not expired.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_valid_session(
     pool: &MySqlPool,
     user_id: u64,
@@ -141,6 +176,10 @@ pub async fn find_valid_session(
 }
 
 /// Delete all expired sessions. Returns the number removed.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn delete_expired_sessions(
     pool: &MySqlPool,
     now: NaiveDateTime,
@@ -155,6 +194,10 @@ pub async fn delete_expired_sessions(
 // --- password reset OTPs ---------------------------------------------------
 
 /// Upsert the OTP and enqueue the reset event, in one transaction.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn create_password_reset(
     pool: &MySqlPool,
     user_id: u64,
@@ -178,6 +221,10 @@ pub async fn create_password_reset(
 }
 
 /// Return the user's OTP row while it has not expired. The caller checks the code.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn find_active_otp(
     pool: &MySqlPool,
     user_id: u64,
@@ -194,6 +241,10 @@ pub async fn find_active_otp(
 }
 
 /// Delete a user's OTP (called after a successful reset → single-use).
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn delete_otp(pool: &MySqlPool, user_id: u64) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM password_reset_otps WHERE user_id = ?")
         .bind(user_id)
@@ -205,6 +256,10 @@ pub async fn delete_otp(pool: &MySqlPool, user_id: u64) -> Result<(), sqlx::Erro
 // --- outbox ----------------------------------------------------------------
 
 /// Fetch unpublished outbox events, oldest first.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the database query fails.
 pub async fn fetch_unpublished_outbox(
     pool: &MySqlPool,
     limit: u32,
@@ -216,6 +271,11 @@ pub async fn fetch_unpublished_outbox(
     find_all(pool, select).await
 }
 
+/// Mark an outbox row as published.
+///
+/// # Errors
+///
+/// Returns [`sqlx::Error`] if the update fails.
 pub async fn mark_outbox_published(pool: &MySqlPool, id: u64) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE outbox SET published_at = CURRENT_TIMESTAMP WHERE id = ?")
         .bind(id)

@@ -28,5 +28,3 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "[pre-commit] unit tests"
 cargo test --workspace --lib --quiet
 
-echo "[pre-commit] no-unwrap gate"
-bash scripts/check-unwrap.sh

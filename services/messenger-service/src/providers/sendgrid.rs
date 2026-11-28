@@ -1,11 +1,15 @@
+//! SendGrid v3 HTTP provider.
+
 use std::collections::HashMap;
 
 use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::db::{ProviderRow, SendgridFormatRow};
-
 use crate::provider::{MessageSender, SendError};
+
+/// Default sender when the provider config does not set `from_email`.
+const DEFAULT_FROM_EMAIL: &str = "no-reply@pattern-shop.local";
 
 #[derive(Debug, Serialize)]
 struct SendGridEmail {
@@ -25,18 +29,32 @@ struct EmailAddress {
     email: String,
 }
 
-/// SendGrid v3 HTTP provider; endpoints/keys come from the provider row.
+/// SendGrid v3 HTTP provider. Endpoints and keys come from the provider row.
 pub struct SendgridSender {
+    /// HTTP client used for every request.
     pub client: reqwest::Client,
+    /// API base URL, without the `/v3/mail/send` path.
     pub base_url: String,
+    /// Bearer token for the API. Empty means the provider is disabled.
     pub api_key: String,
+    /// Sender address on every message.
     pub from_email: String,
+    /// SendGrid dynamic template id.
     pub template_id: String,
     /// placeholder (template key) -> variable name
     pub dynamic_fields: HashMap<String, String>,
 }
 
 impl SendgridSender {
+    /// Build a sender from a provider row and its format row.
+    ///
+    /// The API key comes from the `api_key` config field (tests) or from the
+    /// environment variable named by `api_key_env`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SendError::ConfigJson`] if the format's `dynamic_fields` is not
+    /// a string map.
     pub fn from_provider(
         provider: &ProviderRow,
         format: &SendgridFormatRow,
@@ -53,10 +71,9 @@ impl SendgridSender {
         let from_email = cfg
             .get("from_email")
             .and_then(|v| v.as_str())
-            .unwrap_or("no-reply@pattern-shop.local")
+            .unwrap_or(DEFAULT_FROM_EMAIL)
             .to_string();
 
-        // Explicit key (tests) or the named env var.
         let api_key = if let Some(key) = cfg.get("api_key").and_then(|v| v.as_str()) {
             key.to_string()
         } else if let Some(env_name) = cfg.get("api_key_env").and_then(|v| v.as_str()) {
@@ -65,8 +82,7 @@ impl SendgridSender {
             String::new()
         };
 
-        let dynamic_fields = serde_json::from_value(format.dynamic_fields.clone())
-            .map_err(|e| SendError(format!("invalid dynamic_fields: {e}")))?;
+        let dynamic_fields = serde_json::from_value(format.dynamic_fields.clone())?;
 
         Ok(Self {
             client: reqwest::Client::new(),
@@ -88,7 +104,9 @@ impl SendgridSender {
 impl MessageSender for SendgridSender {
     async fn send(&self, to: &str, variables: &HashMap<String, String>) -> Result<(), SendError> {
         if self.disabled() {
-            return Err(SendError("sendgrid api key not configured".to_string()));
+            return Err(SendError::NotConfigured {
+                provider: "sendgrid",
+            });
         }
 
         let mut dynamic_template_data = HashMap::new();
@@ -117,14 +135,13 @@ impl MessageSender for SendgridSender {
             .bearer_auth(&self.api_key)
             .json(&payload)
             .send()
-            .await
-            .map_err(|e| SendError(e.to_string()))?;
+            .await?;
 
         if !response.status().is_success() {
-            return Err(SendError(format!(
-                "sendgrid returned {}",
-                response.status()
-            )));
+            return Err(SendError::ProviderStatus {
+                provider: "sendgrid",
+                status: response.status(),
+            });
         }
         Ok(())
     }

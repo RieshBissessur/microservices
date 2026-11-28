@@ -1,12 +1,12 @@
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{CommitMode, Consumer, StreamConsumer};
-use rdkafka::message::Message;
+use rdkafka::message::{BorrowedMessage, Message};
 
 use events::{Event, MESSENGER_CONSUMER_GROUP, USER_EVENTS_TOPIC};
 
 use crate::service::{process_message, AppState};
 
-/// Spawn the Kafka consumer as a background task.
+/// Spawn the Kafka consumer as a background task. Failures are logged; the task does not return an error.
 pub fn start_consumer(state: AppState, brokers: &str) {
     let brokers = brokers.to_string();
     tokio::spawn(async move {
@@ -44,9 +44,14 @@ async fn run_consumer(state: AppState, brokers: &str) {
             Ok(message) => {
                 let payload = match message.payload_view::<str>() {
                     Some(Ok(text)) => text,
-                    _ => {
-                        tracing::warn!("received non-UTF8 Kafka payload; skipping");
-                        let _ = consumer.commit_message(&message, CommitMode::Async);
+                    Some(Err(err)) => {
+                        tracing::warn!(error = %err, "received non-UTF8 Kafka payload; skipping");
+                        commit_or_warn(&consumer, &message);
+                        continue;
+                    }
+                    None => {
+                        tracing::warn!("received Kafka message without payload; skipping");
+                        commit_or_warn(&consumer, &message);
                         continue;
                     }
                 };
@@ -66,14 +71,19 @@ async fn run_consumer(state: AppState, brokers: &str) {
                 }
 
                 // At-least-once; re-delivery is safe (idempotent on event_id).
-                if let Err(err) = consumer.commit_message(&message, CommitMode::Async) {
-                    tracing::warn!(error = %err, "failed to commit offset");
-                }
+                commit_or_warn(&consumer, &message);
             }
             Err(err) => {
                 tracing::warn!(error = %err, "kafka receive error");
             }
         }
+    }
+}
+
+/// Commit the message offset; a failed commit is logged and the message may be redelivered.
+fn commit_or_warn(consumer: &StreamConsumer, message: &BorrowedMessage<'_>) {
+    if let Err(err) = consumer.commit_message(message, CommitMode::Async) {
+        tracing::warn!(error = %err, "failed to commit offset");
     }
 }
 

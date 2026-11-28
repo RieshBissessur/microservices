@@ -5,11 +5,6 @@
 //! Knows nothing about service schemas. Schema-specific SQL lives in each
 //! service's `src/db/repo.rs`. The builder is unit-tested against SQLite.
 
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
-
 pub mod bind;
 pub mod find;
 pub mod pool;
