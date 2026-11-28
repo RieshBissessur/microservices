@@ -55,7 +55,8 @@ Run `make env` to generate a git-ignored `.env` with **random MySQL credentials*
 (nothing secret is committed). The services read from it:
 
 - user-service: `DATABASE_URL`, `SERVICE_PORT`, `OTP_TTL_MINUTES`, `SESSION_TTL_MINUTES`,
-  `SESSION_CLEANUP_INTERVAL_SECONDS`, `OUTBOX_POLL_MS`, `KAFKA_BROKERS`
+  `SESSION_CLEANUP_INTERVAL_SECONDS`, `OUTBOX_POLL_MS`, `KAFKA_BROKERS`,
+  `AUTH_RESPONSE_FLOOR_MS` (default 500; must exceed the slowest real auth path)
 - messenger-service: `MESSENGER_DATABASE_URL`, `MESSENGER_PORT`, `KAFKA_BROKERS`,
   `SENDGRID_API_KEY`/`SENDGRID_BASE_URL`, `SMTP_HOST`/`SMTP_PORT`/`SMTP_FROM`
 

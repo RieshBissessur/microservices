@@ -177,19 +177,17 @@ pub async fn create_password_reset(
     Ok(())
 }
 
-/// Return the OTP row only when the code matches and it has not expired.
-pub async fn find_otp_if_valid(
+/// Return the user's OTP row while it has not expired. The caller checks the code.
+pub async fn find_active_otp(
     pool: &MySqlPool,
     user_id: u64,
-    code: &str,
     now: NaiveDateTime,
 ) -> Result<Option<OtpRow>, sqlx::Error> {
     sqlx::query_as::<_, OtpRow>(
         "SELECT user_id, code, expires_at FROM password_reset_otps \
-         WHERE user_id = ? AND code = ? AND ? < expires_at LIMIT 1",
+         WHERE user_id = ? AND ? < expires_at LIMIT 1",
     )
     .bind(user_id)
-    .bind(code)
     .bind(now)
     .fetch_optional(pool)
     .await

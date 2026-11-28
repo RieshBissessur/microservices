@@ -24,6 +24,7 @@ rand = { workspace = true }
 uuid = { version = "1", features = ["v4"] }
 crypto-hash = "0.3.4"
 argon2 = "0.5"
+subtle = "2.5"
 sqlx = { version = "0.8", features = ["mysql", "runtime-tokio", "migrate", "chrono", "macros"] }
 dotenvy = "0.15"
 tracing = { workspace = true }

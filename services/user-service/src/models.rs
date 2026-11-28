@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use warp::Rejection;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct RequestPassword {
@@ -58,3 +59,18 @@ pub struct UserDataUpdate {
 pub struct CustomRejection(pub String);
 
 impl warp::reject::Reject for CustomRejection {}
+
+/// Hashing capacity is exhausted; the request was refused, not queued.
+#[derive(Debug)]
+pub struct Busy;
+
+impl warp::reject::Reject for Busy {}
+
+pub fn bad(message: impl Into<String>) -> Rejection {
+    warp::reject::custom(CustomRejection(message.into()))
+}
+
+pub fn internal<E: std::fmt::Display>(err: E) -> Rejection {
+    tracing::error!("internal error: {err}");
+    warp::reject::custom(CustomRejection("Internal Error01".to_string()))
+}

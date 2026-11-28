@@ -10,6 +10,8 @@ pub struct Config {
     pub session_cleanup_interval_seconds: u64,
     pub outbox_poll_ms: u64,
     pub kafka_brokers: String,
+    /// Minimum time every auth response takes; must exceed the slowest real auth path.
+    pub auth_response_floor_ms: u64,
 }
 
 impl Config {
@@ -22,6 +24,7 @@ impl Config {
             session_cleanup_interval_seconds: env_parsed("SESSION_CLEANUP_INTERVAL_SECONDS", 3600),
             outbox_poll_ms: env_parsed("OUTBOX_POLL_MS", 1000),
             kafka_brokers: env::var("KAFKA_BROKERS").unwrap_or_else(|_| "kafka:9092".to_string()),
+            auth_response_floor_ms: env_parsed("AUTH_RESPONSE_FLOOR_MS", 500),
         })
     }
 }

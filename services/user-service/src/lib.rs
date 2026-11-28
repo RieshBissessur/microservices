@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod compare;
 pub mod config;
 pub mod db;
 pub mod models;
@@ -12,13 +13,28 @@ pub mod password;
 pub mod producer;
 pub mod routes;
 pub mod session_key;
+pub mod timing;
 pub mod version;
 pub mod workers;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use routes::{build_router, AppState};
+use tokio::sync::Semaphore;
 
 /// Application version used by the login version gate (preserved from legacy).
 pub const APP_VERSION: f32 = 0.1;
+
+/// How long a request waits for a hashing slot before it is refused with a 503.
+const AUTH_HASH_WAIT: Duration = Duration::from_secs(2);
+
+/// One concurrent hash per CPU core.
+fn hash_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+}
 
 /// Bootstrap: load env, connect to MySQL, run migrations, serve HTTP.
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -30,12 +46,17 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let pool = db_core::connect(&config.database_url).await?;
     db_core::run_migrations(&pool, &db::MIGRATOR).await?;
 
+    password::warm_up();
+
     let state = AppState {
         pool,
         otp_ttl_minutes: config.otp_ttl_minutes,
         session_ttl_minutes: config.session_ttl_minutes,
         app_version: APP_VERSION,
         producer: Some(producer::Producer::new(&config.kafka_brokers)?),
+        response_floor: Duration::from_millis(config.auth_response_floor_ms),
+        hash_slots: Arc::new(Semaphore::new(hash_concurrency())),
+        hash_wait: AUTH_HASH_WAIT,
     };
 
     // Background workers: sweep expired sessions, publish the outbox to Kafka.

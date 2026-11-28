@@ -206,14 +206,13 @@ async fn password_reset_via_real_email_is_single_use() {
     );
 
     // Single-use: the consumed OTP is rejected.
-    let (status, body) = post(
+    let (status, _) = post(
         &client,
         &format!("{}/check_otp", user_service_url()),
         json!({ "otp": otp, "email": email, "password": "again" }),
     )
     .await;
-    assert_eq!(status, 200);
-    assert!(body.as_str().unwrap().contains("OTP invalid or expired"));
+    assert_eq!(status, 400);
 }
 
 #[tokio::test]
