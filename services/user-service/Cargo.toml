@@ -24,7 +24,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
 rand = { workspace = true }
-uuid = { version = "1", features = ["v4"] }
+uuid = { workspace = true, features = ["v4"] }
 crypto-hash = "0.3.4"
 argon2 = "0.5"
 subtle = "2.5"

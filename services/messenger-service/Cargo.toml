@@ -28,7 +28,7 @@ dotenvy = "0.15"
 reqwest = { version = "0.11", features = ["json"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder"] }
 async-trait = "0.1"
-uuid = { version = "1", features = ["v4"] }
+uuid = { workspace = true, features = ["v4"] }
 rdkafka = { version = "0.36", features = ["cmake-build", "tokio"] }
 events = { path = "../../crates/events" }
 db-core = { path = "../../crates/db-core" }

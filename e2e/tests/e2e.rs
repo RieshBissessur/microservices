@@ -3,7 +3,8 @@
 //! routing, so keep them single-threaded).
 
 // Each test returns Result for `?` on setup calls; its assertions are the verdict.
-#![allow(clippy::panic_in_result_fn)]
+// Assertions panic by design, so the in-result panic lints do not apply here.
+#![allow(clippy::panic_in_result_fn, clippy::unwrap_in_result)]
 use e2e::{
     clear_mailpit, count_messages_to, extract_otp, messenger_database_url, messenger_url,
     unique_suffix, user_service_url, wait_for_message_text, E2eError, E2eResult,
