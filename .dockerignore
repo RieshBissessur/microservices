@@ -6,3 +6,4 @@ Json/
 .env
 *.md
 PLAN.md
+.claude/

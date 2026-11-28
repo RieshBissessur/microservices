@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "git-skills": {
+      "source": {
+        "source": "github",
+        "repo": "RieshBissessur/skills"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "mr-workflow@git-skills": true
+  }
+}
